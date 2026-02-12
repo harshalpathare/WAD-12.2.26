@@ -1,67 +1,88 @@
 // Import required modules
-const http = require("http");
-const url = require("url");
-const fs = require("fs");
-const path = require("path");
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
 
-// Create server
-const server = http.createServer((req, res) => {
+const PORT = 1800;
 
-    // Parse URL
-    const parsedUrl = url.parse(req.url);
-    let pathname = parsedUrl.pathname;
+// MIME Types
+const mimeType = {
+  '.ico': 'image/x-icon',
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.css': 'text/css',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.svg': 'image/svg+xml',
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.eot': 'application/vnd.ms-fontobject',
+  '.ttf': 'application/font-sfnt'
+};
 
-    console.log("Requested URL:", pathname);
+http.createServer((req, res) => {
 
-    // If root, load index.html
-    if (pathname === "/") {
-        pathname = "/index.html";
-    }
+  // Modern URL parsing
+  const parsedUrl = new URL(req.url, `http://${req.headers.host}`);
 
-    // Create full file path
-    const filePath = path.join(__dirname, "public", pathname);
+  // If root URL → show file list from public folder
+  if (parsedUrl.pathname === "/") {
 
-    // Get file extension
-    const ext = path.extname(filePath);
+    let filesLink = "<ul>";
+    res.setHeader('Content-Type', 'text/html');
 
-    // Set content type
-    let contentType = "text/html";
+    const filesList = fs.readdirSync("./public");
 
-    switch (ext) {
-        case ".css":
-            contentType = "text/css";
-            break;
-        case ".js":
-            contentType = "text/javascript";
-            break;
-        case ".json":
-            contentType = "application/json";
-            break;
-        case ".png":
-            contentType = "image/png";
-            break;
-        case ".jpg":
-            contentType = "image/jpg";
-            break;
-    }
-
-    // Read file
-    fs.readFile(filePath, (err, data) => {
-        if (err) {
-            // File not found
-            res.writeHead(404, { "Content-Type": "text/html" });
-            res.end("<h1>404 - Page Not Found</h1>");
-        } else {
-            // Success
-            res.writeHead(200, { "Content-Type": contentType });
-            res.end(data);
-        }
+    filesList.forEach(file => {
+      if (fs.statSync("./public/" + file).isFile()) {
+        filesLink += `<li><a href="/${file}">${file}</a></li>`;
+      }
     });
 
-});
+    filesLink += "</ul>";
+    res.end("<h1>List of Files:</h1>" + filesLink);
+  }
 
-// Start server
-const PORT = 3000;
-server.listen(PORT, () => {
-    console.log(`Server running at http://localhost:${PORT}`);
+  else {
+
+    // Prevent directory traversal
+    const sanitizePath = path
+      .normalize(parsedUrl.pathname)
+      .replace(/^(\.\.[\/\\])+/, '');
+
+    // Restrict access to public folder only
+    const pathname = path.join(__dirname, "public", sanitizePath);
+
+    if (!fs.existsSync(pathname)) {
+      res.statusCode = 404;
+      res.end("File not found!");
+    }
+    else {
+
+      fs.readFile(pathname, (err, data) => {
+
+        if (err) {
+          res.statusCode = 500;
+          res.end("Error reading file.");
+        }
+        else {
+
+          const ext = path.parse(pathname).ext;
+
+          res.setHeader(
+            'Content-Type',
+            mimeType[ext] || 'text/plain'
+          );
+
+          res.end(data);
+        }
+      });
+    }
+  }
+
+}).listen(PORT, () => {
+  console.log(`Server running at http://localhost:${PORT}`);
 });
